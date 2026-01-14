@@ -240,6 +240,34 @@ func withResource(o *Options) (trace.TracerProviderOption, error) {
 //	OTEL_PROPAGATORS
 func textMapPropagator(o *Options) (propagation.TextMapPropagator, error) {
 	if len(o.Propagators) > 0 {
+		// Check if xray is in the propagators list and replace with custom implementation
+		var propagators []propagation.TextMapPropagator
+		var customPropagators []string
+
+		for _, p := range o.Propagators {
+			if p == "xray" {
+				propagators = append(propagators, NewAWSXRayPropagator())
+			} else {
+				customPropagators = append(customPropagators, p)
+			}
+		}
+
+		// Add standard propagators through autoprop
+		if len(customPropagators) > 0 {
+			standardProp, err := autoprop.TextMapPropagator(customPropagators...)
+			if err != nil {
+				return nil, err
+			}
+			propagators = append(propagators, standardProp)
+		}
+
+		if len(propagators) == 1 {
+			return propagators[0], nil
+		} else if len(propagators) > 1 {
+			return propagation.NewCompositeTextMapPropagator(propagators...), nil
+		}
+
+		// Fallback to autoprop if no valid propagators found
 		return autoprop.TextMapPropagator(o.Propagators...)
 	} else {
 		return autoprop.NewTextMapPropagator(), nil
